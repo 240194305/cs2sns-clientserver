@@ -5,33 +5,35 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 
 public class ClientHandlerThread extends Thread {
+    private static final int JOIN_TIMEOUT_MS = 30_000;
+
     private final Socket socket;
     private final ChatServer server;
     private BufferedReader in;
     private PrintWriter out;
-    private String name;
+    public String name;
 
     public ClientHandlerThread(ChatServer server, Socket socket) {
         this.server = server;
         this.socket = socket;
-
     }
 
     @Override
     public void run() {
-        super.run();
         boolean hasJoined = false;
         try {
             in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
             out = new PrintWriter(socket.getOutputStream(), true);
 
+            socket.setSoTimeout(JOIN_TIMEOUT_MS);
             hasJoined = waitForJoinMessage();
             if (!hasJoined) {
-                socket.close();
                 return;
             }
+            socket.setSoTimeout(0);
 
             String line;
             while ((line = in.readLine()) != null) {
@@ -40,51 +42,65 @@ public class ClientHandlerThread extends Thread {
                     if (message.isEmpty()) continue;
 
                     server.sendToAll(name + ": " + message);
-                } else if (line.startsWith("QUIT")) {
+                } else if (line.equals("QUIT")) {
                     break;
                 } else {
-                    sendMessage("Error: Invalid command from client");
+                    sendMessage("ERROR Invalid command from client");
                 }
             }
+        } catch (SocketTimeoutException e) {
+            sendMessage("ERROR Timed out waiting for JOIN.");
         } catch (IOException exception) {
-            System.err.println("could not handle client request");
+            System.err.println("Connection lost with " + (name != null ? name : "unknown client"));
         } finally {
-            try {
-                if (hasJoined) {
-                    server.removeClient(this);
-                    server.sendToAll(name + " has left the chat.");
-                }
-
-                socket.close();
-            } catch (IOException e) {
-
+            if (hasJoined) {
+                server.removeClient(this);
+                server.sendToAll(name + " has left the chat.");
             }
+            closeConnection();
         }
     }
 
-    public synchronized void sendMessage(String message) {
-        if (out != null) {
-            out.println(message);
+    //if message sent unsuccessfully then it returns false
+    public synchronized boolean sendMessage(String message) {
+        if (out == null) {
+            return false;
+        }
+        out.println(message);
+
+        if (out.checkError())
+            return false;
+
+        return true;
+    }
+
+    public void closeConnection() {
+        try {
+            socket.close();
+        } catch (IOException ignored) {
         }
     }
 
     private boolean waitForJoinMessage() throws IOException {
         String line = in.readLine();
-        if (line != null && line.startsWith("JOIN ")) {
-            String name = line.substring(5).trim();
-            if (name.length() < 3 || name.length() > 20) {
-                out.println("ERROR Name must be between 3 and 20 characters.");
-                return false;
-            }
+        if (line == null) return false;
 
-            this.name = name;
-            server.addClient(this);
-            out.println("JOINED as " + name);
-            server.sendToAll(name + " has joined the chat.");
-
-            return true;
+        if (!line.startsWith("JOIN ")) {
+            sendMessage("ERROR First command must be: JOIN <name>");
+            return false;
         }
 
-        return false;
+        String name = line.substring(5).trim();
+        if (name.length() < 3 || name.length() > 20) {
+            out.println("ERROR Name must be between 3 and 20 characters.");
+            return false;
+        }
+
+        this.name = name;
+        server.addClient(this);
+        out.println("JOINED as " + name);
+        server.sendToAll(name + " has joined the chat.");
+
+        return true;
     }
 }

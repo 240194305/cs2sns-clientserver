@@ -1,5 +1,8 @@
 package server;
 
+import javax.net.ServerSocketFactory;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLServerSocketFactory;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -7,19 +10,31 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public class ChatServer {
+    private final int port;
     private final List<ClientHandlerThread> clients = new CopyOnWriteArrayList<>();
 
     public ChatServer(int port) {
-        try (ServerSocket serverSocket = new ServerSocket(port)) {
-            while (true) {
-                Socket inbound = serverSocket.accept();
-                ClientHandlerThread client = new ClientHandlerThread(this, inbound);
+        this.port = port;
+    }
 
-                client.start();
+    public void start() throws IOException {
+        ServerSocketFactory factory = SSLServerSocketFactory.getDefault();
+        try (ServerSocket serverSocket = factory.createServerSocket(this.port)) {
+            SSLServerSocket sslServerSocket = (SSLServerSocket) serverSocket;
+            sslServerSocket.setEnabledProtocols(new String[]{"TLSv1.3", "TLSv1.2"});
+
+            System.out.println("Chat server listening on port " + port);
+            while (true) {
+                try {
+                    Socket inbound = serverSocket.accept();
+                    new ClientHandlerThread(this, inbound).start();
+                } catch (IOException e) {
+                    if (serverSocket.isClosed()) {
+                        throw e;
+                    }
+                    System.err.println("Failed to accept a connection: " + e.getMessage());
+                }
             }
-        } catch (IOException e) {
-            System.err.println("Could not listen on port " + port);
-            System.exit(1);
         }
     }
 

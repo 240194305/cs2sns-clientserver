@@ -1,9 +1,11 @@
 package server;
 
+import java.io.IOException;
+
 public class ServerMain {
     public static void main(String[] args) {
-        if (args.length != 1) {
-            System.err.println("A port must be specified: Usage java ServerMain <port>");
+        if (args.length != 3) {
+            System.err.println("Invalid argument count: Usage java ServerMain <port> <keystore-password> <keystore-location>");
             System.exit(1);
         }
 
@@ -19,6 +21,14 @@ public class ServerMain {
             System.exit(1);
         }
 
-        new ChatServer(port);
+        System.setProperty("javax.net.ssl.keyStore", args[2]);
+        System.setProperty("javax.net.ssl.keyStorePassword", args[1]);
+
+        try {
+            new ChatServer(port).start();
+        } catch (IOException e) {
+            System.err.println("Could not listen on port " + port + ": " + e.getMessage());
+            System.exit(1);
+        }
     }
 }
