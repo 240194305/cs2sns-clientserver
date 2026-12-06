@@ -6,9 +6,15 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 public class ClientHandlerThread extends Thread {
     private static final int JOIN_TIMEOUT_MS = 30_000;
+    private static final Pattern NAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{3,20}$");
+    private static final Set<String> NAME_BLACKLIST = Set.of(
+            "admin", "system", "root", "moderator", "server"
+    );
 
     private final Socket socket;
     private final ChatServer server;
@@ -91,8 +97,13 @@ public class ClientHandlerThread extends Thread {
         }
 
         String name = line.substring(5).trim();
-        if (name.length() < 3 || name.length() > 20) {
-            out.println("ERROR Name must be between 3 and 20 characters.");
+        if (!NAME_PATTERN.matcher(name).matches()) {
+            out.println("ERROR Name must be between 3 and 20 alphanumeric characters or underscores.");
+            return false;
+        }
+
+        if(NAME_BLACKLIST.contains(name.toLowerCase())) {
+            out.println("ERROR Name is not allowed.");
             return false;
         }
 
